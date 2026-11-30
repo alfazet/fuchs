@@ -4,7 +4,7 @@ from hamming import HammingCode, pad_to_multiple
 from collections import Counter
 from coder import encode_to_image, decode_from_image
 
-def run_example(codeword):
+def run_example1(codeword):
     code = HammingCode(3)
     print("G matrix")
     print(code.G)
@@ -66,7 +66,7 @@ def run_example4(s='skibidi toaleta'):
 
 def main():
     print("--- example 1 ---")
-    run_example([1, 0, 1, 1])
+    run_example1([1, 0, 1, 1])
     print("\n--- example 2 ---")
     run_example2()
 
