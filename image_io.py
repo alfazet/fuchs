@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-BLOCK_SIZE = 4   # only used by write_bits
+BLOCK_SIZE = 16   # only used by write_bits
 B = 16           # bit size (px) after straightening the photo
 R = 0.25         # thickness of one frame ring as a fraction of a bit (same as in write_bits)
 
@@ -79,6 +79,8 @@ def _count_bits(g):
             break
         y0 = int(1.2 * R * b)                    # middle of the ring with alternating colors
         y1 = max(y0 + 1, int(1.8 * R * b))
+        if y0 >= g.shape[0]:
+            continue
         idx = (2 * R * b + (np.arange(n) + 0.5) * b).astype(int)   # centers of the frame segments
         sign = 1 - 2 * (np.arange(n) % 2)        # +1 white, -1 black
         score = 0
