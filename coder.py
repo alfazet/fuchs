@@ -49,8 +49,15 @@ def encode_to_image(s: str, path, w: int, l: int = -1) -> None:
     iio.write_bits(rect, path)
 
 def decode_from_image(path) -> str:
-    rect = iio.read_bits(path)
-    enc_bits = _derectangulate(rect)
-    bits = _decode(enc_bits)
-    s = _bits2str(bits)
-    return s
+    last_err = None
+    base_rect = iio.read_bits(path)
+    for k in range(4):
+        rect = np.rot90(base_rect, k=k)
+        enc_bits = _derectangulate(rect)
+        try:
+            bits = _decode(enc_bits)
+            return _bits2str(bits)
+        except UnicodeDecodeError as err:
+            last_err = err
+
+    raise ValueError("Could not decode valid UTF-8 text in any 90-degree orientation.") from last_err
