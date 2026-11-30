@@ -1,227 +1,198 @@
+from pathlib import Path
+
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
 
-from image_io import BITS_PER_SIDE, BLOCK_SIZE, GRID_SIZE, read_bits, write_bits
+from image_io import BLOCK_SIZE, read_bits, write_bits
+
+T = BLOCK_SIZE // 4  # grubość jednego pierścienia ramki (jak w write_bits)
+HERE = Path(__file__).parent
 
 
-def random_bits(seed=2137):
-    rng = np.random.default_rng(seed)
-    bits = rng.integers(0, 2, size=(BITS_PER_SIDE, BITS_PER_SIDE), dtype=np.uint8)
-    bits[0, 0] = 1  # ensure a black top-left corner
-
-    return bits
+def random_bits(h=20, w=30, seed=0):
+    return np.random.default_rng(seed).integers(0, 2, size=(h, w), dtype=np.uint8)
 
 
-def bits_to_pixels(bits):
-    block = np.ones((BLOCK_SIZE, BLOCK_SIZE), dtype=np.uint8)
-    return (1 - np.kron(bits.astype(np.uint8), block)) * 255
+def read_pixels(path):
+    return np.asarray(Image.open(path).convert("L"))
 
 
-def embed_pixels(pixels, image_w, image_h, x, y, fill=255):
-    image = np.full((image_h, image_w), fill, dtype=np.uint8)
-    h, w = pixels.shape
-    image[y : y + h, x : x + w] = pixels
+# --- "zepsucia" obrazka, takie jak po zrobieniu zdjęcia aparatem -------------
 
-    return image
+def margin(g):
+    return cv2.copyMakeBorder(g, 50, 80, 30, 120, cv2.BORDER_CONSTANT, value=255)
 
 
-def save_pixels(pixels, path):
-    Image.fromarray(pixels, mode="L").save(path)
+def scale(f):
+    return lambda g: cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
 
 
-def all_black_grid():
-    return np.zeros((GRID_SIZE, GRID_SIZE), dtype=np.uint8)
+def rotate(angle):
+    def f(g):
+        g = margin(g)
+        h, w = g.shape
+        m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1)
+        return cv2.warpAffine(g, m, (w, h), borderValue=255)
+    return f
 
 
-class TestConstants:
-    def test_dimensions(self):
-        assert GRID_SIZE % BLOCK_SIZE == 0
+def perspective(g):
+    g = margin(g)
+    h, w = g.shape
+    src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+    dst = np.float32([[40, 20], [w - 10, 50], [w - 60, h - 10], [10, h - 40]])
+    return cv2.warpPerspective(g, cv2.getPerspectiveTransform(src, dst), (w, h), borderValue=255)
 
 
-class TestReadBits:
-    def test_shape_and_datatype(self, tmp_path):
-        path = tmp_path / "in.png"
-        save_pixels(bits_to_pixels(random_bits()), path)
-        result = read_bits(path)
-        assert result.shape == (BITS_PER_SIDE, BITS_PER_SIDE)
-        assert result.dtype == np.uint8
-        assert set(np.unique(result).tolist()) <= {0, 1}
+def blur(g):
+    return cv2.GaussianBlur(margin(g), (5, 5), 0)
 
-    def test_all_black_grid(self, tmp_path):
-        path = tmp_path / "in.png"
-        save_pixels(all_black_grid(), path)
-        assert (read_bits(path) == 1).all()
 
-    @pytest.mark.parametrize("seed", range(3))
-    def test_round_trip(self, tmp_path, seed):
-        bits = random_bits(seed)
-        path = tmp_path / "out.png"
-        write_bits(bits, path)
-        assert np.array_equal(read_bits(path), bits)
+def noise(g):
+    rng = np.random.default_rng(0)
+    g = margin(g) + rng.normal(0, 15, margin(g).shape)
+    return np.clip(g, 0, 255).astype(np.uint8)
 
-    def test_transparent_pixels_count_as_white(self, tmp_path):
-        bits = random_bits()
-        pixels = bits_to_pixels(bits)
-        rgba = np.zeros((GRID_SIZE, GRID_SIZE, 4), dtype=np.uint8)
-        rgba[..., :3] = pixels[..., None]
-        rgba[..., 3] = 255
-        white = pixels == 255
-        rgba[white, :3] = 0  # make all white pixels black and fully transparent
-        rgba[white, 3] = 0
-        path = tmp_path / "in.png"
-        Image.fromarray(rgba, mode="RGBA").save(path)
-        assert np.array_equal(read_bits(path), bits)
+
+def dim(g):  # słabo oświetlone zdjęcie: czerń i biel są szare
+    return (margin(g) * 0.6 + 60).astype(np.uint8)
+
+
+TRANSFORMS = {
+    "margin": margin,
+    "scale_0.25": scale(0.25),
+    "scale_0.5": scale(0.5),
+    "rotate_+5": rotate(5),
+    "rotate_-10": rotate(-10),
+    "perspective": perspective,
+    "blur": blur,
+    "noise": noise,
+    "dim": dim,
+}
 
 
 class TestWriteBits:
-    def test_output_image_properties(self, tmp_path):
+    @pytest.mark.parametrize("h,w", [(2, 2), (10, 20), (30, 7)])
+    def test_size_and_colors(self, tmp_path, h, w):
         path = tmp_path / "out.png"
-        write_bits(random_bits(), path)
+        write_bits(random_bits(h, w), path)
         with Image.open(path) as img:
             assert img.format == "PNG"
-            assert img.size == (GRID_SIZE, GRID_SIZE)
+            assert img.size == (w * BLOCK_SIZE + 4 * T, h * BLOCK_SIZE + 4 * T)
+        assert set(np.unique(read_pixels(path)).tolist()) <= {0, 255}
 
-    def test_only_black_and_white_pixels(self, tmp_path):
+    def test_frame(self, tmp_path):
         path = tmp_path / "out.png"
-        write_bits(random_bits(), path)
-        with Image.open(path) as img:
-            values = np.unique(np.asarray(img.convert("L")))
-        assert set(values.tolist()) <= {0, 255}
+        n = 6
+        write_bits(np.zeros((n, n), dtype=np.uint8), path)
+        px = read_pixels(path)
+        assert (px[:T] == 0).all() and (px[-T:] == 0).all()  # zewnętrzna czarna ramka
+        assert (px[:, :T] == 0).all() and (px[:, -T:] == 0).all()
+        # wewnętrzna ramka: na przemian biały, czarny, biały... (góra i lewy bok)
+        for i in range(n):
+            start = 2 * T + i * BLOCK_SIZE
+            expected = 255 if i % 2 == 0 else 0
+            assert (px[T:2 * T, start:start + BLOCK_SIZE] == expected).all()
+            assert (px[start:start + BLOCK_SIZE, T:2 * T] == expected).all()
 
     def test_single_bit_maps_to_correct_block(self, tmp_path):
         path = tmp_path / "out.png"
-        bits = np.zeros((BITS_PER_SIDE, BITS_PER_SIDE), dtype=np.uint8)
-        row, col = 12, 25
+        bits = np.zeros((10, 15), dtype=np.uint8)
+        row, col = 3, 12
         bits[row, col] = 1
         write_bits(bits, path)
-        with Image.open(path) as img:
-            pixels = np.asarray(img.convert("L"))
-        black = pixels == 0
+        data = read_pixels(path)[2 * T:-2 * T, 2 * T:-2 * T]  # sam środek, bez ramek
+        black = data == 0
         assert black.sum() == BLOCK_SIZE * BLOCK_SIZE
         assert black[
-            row * BLOCK_SIZE : (row + 1) * BLOCK_SIZE,
-            col * BLOCK_SIZE : (col + 1) * BLOCK_SIZE,
+            row * BLOCK_SIZE:(row + 1) * BLOCK_SIZE,
+            col * BLOCK_SIZE:(col + 1) * BLOCK_SIZE,
         ].all()
 
-    @pytest.mark.parametrize(
-        "shape",
-        [
-            (BITS_PER_SIDE,),
-            (BITS_PER_SIDE - 1, BITS_PER_SIDE),
-            (BITS_PER_SIDE // 2, BITS_PER_SIDE // 2),
-            (BITS_PER_SIDE, BITS_PER_SIDE + 1),
-            (BITS_PER_SIDE, BITS_PER_SIDE, 1),
-        ],
-    )
-    def test_wrong_shape_raises(self, tmp_path, shape):
+    @pytest.mark.parametrize("shape", [(10,), (4, 4, 1)])
+    def test_wrong_dimensions_raise(self, tmp_path, shape):
         with pytest.raises(ValueError):
             write_bits(np.zeros(shape, dtype=np.uint8), tmp_path / "out.png")
 
-    @pytest.mark.parametrize("bad_value", [21, 37, 1225])
+    @pytest.mark.parametrize("bad_value", [2, -1, 255])
     def test_non_binary_values_raise(self, tmp_path, bad_value):
-        bits = np.zeros((BITS_PER_SIDE, BITS_PER_SIDE), dtype=np.int64)
-        bits[5, 5] = bad_value
+        bits = np.zeros((5, 5), dtype=np.int64)
+        bits[2, 2] = bad_value
         with pytest.raises(ValueError):
             write_bits(bits, tmp_path / "out.png")
 
     def test_invalid_input_does_not_create_file(self, tmp_path):
         path = tmp_path / "out.png"
         with pytest.raises(ValueError):
-            write_bits(np.zeros((21, 37)), path)
+            write_bits(np.zeros(5), path)
         assert not path.exists()
 
 
-class TestThresholdAndAveraging:
-    def _grid_with_block(self, block_pixels):
-        pixels = np.full((GRID_SIZE, GRID_SIZE), 255, dtype=np.uint8)
-        pixels[0:4, 0:4] = 0
-        pixels[0:4, 4:8] = block_pixels
+class TestReadBits:
+    def test_shape_and_datatype(self, tmp_path):
+        bits = random_bits(12, 17)
+        write_bits(bits, tmp_path / "a.png")
+        result = read_bits(tmp_path / "a.png")
+        assert result.shape == bits.shape
+        assert result.dtype == np.uint8
+        assert set(np.unique(result).tolist()) <= {0, 1}
 
-        return pixels
+    @pytest.mark.parametrize("h,w", [(2, 2), (5, 5), (10, 20), (30, 7), (3, 50), (64, 64)])
+    @pytest.mark.parametrize("seed", range(3))
+    def test_round_trip_any_size(self, tmp_path, h, w, seed):
+        bits = random_bits(h, w, seed)
+        write_bits(bits, tmp_path / "a.png")
+        assert np.array_equal(read_bits(tmp_path / "a.png"), bits)
 
-    def _read_block_bit(self, tmp_path, block_pixels):
-        path = tmp_path / "in.png"
-        save_pixels(self._grid_with_block(block_pixels), path)
+    @pytest.mark.parametrize("value", [0, 1])
+    def test_uniform_bits(self, tmp_path, value):
+        bits = np.full((10, 10), value, dtype=np.uint8)
+        write_bits(bits, tmp_path / "a.png")
+        assert np.array_equal(read_bits(tmp_path / "a.png"), bits)
 
-        return read_bits(path)[0, 1]
-
-    def test_mean_above_half_is_zero(self, tmp_path):
-        block = np.full((4, 4), 0, dtype=np.uint8)
-        block.flat[:9] = 255  # 9/16 > 0.5
-        assert self._read_block_bit(tmp_path, block) == 0
-
-    def test_mean_less_than_or_equal_half_is_one(self, tmp_path):
-        block = np.full((4, 4), 0, dtype=np.uint8)
-        block.flat[:7] = 255  # 7/16 <= 0.5
-        assert self._read_block_bit(tmp_path, block) == 1
-
-
-class TestGridLocation:
-    @pytest.mark.parametrize("x,y", [(0, 0), (1, 0), (0, 1), (12, 25), (21, 37)])
-    def test_offset_grid_is_found(self, tmp_path, x, y):
-        bits = random_bits(2)
-        pixels = embed_pixels(bits_to_pixels(bits), GRID_SIZE + x, GRID_SIZE + y, x, y)
-        path = tmp_path / "in.png"
-        save_pixels(pixels, path)
+    def test_accepts_str_path(self, tmp_path):
+        bits = random_bits()
+        path = str(tmp_path / "a.png")
+        write_bits(bits, path)
         assert np.array_equal(read_bits(path), bits)
 
-    def test_stray_dark_pixel_left_of_grid_shifts_the_corner(self, tmp_path):
-        bits = random_bits(3)
-        pixels = embed_pixels(
-            bits_to_pixels(bits), GRID_SIZE + 37, GRID_SIZE + 37, 21, 21
-        )
-        pixels[12, 25] = 0
-        path = tmp_path / "in.png"
-        save_pixels(pixels, path)
-        shifted = read_bits(path)  # decoding succeeds but with a different result
-        assert shifted.shape == (BITS_PER_SIDE, BITS_PER_SIDE)
-        assert not np.array_equal(shifted, bits)
 
-    def test_extra_area_is_ignored(self, tmp_path):
-        bits = random_bits(7)
-        pixels = np.full((GRID_SIZE + 12, GRID_SIZE + 25), 0, dtype=np.uint8)
-        pixels[:GRID_SIZE, :GRID_SIZE] = bits_to_pixels(bits)
-        path = tmp_path / "in.png"
-        save_pixels(pixels, path)
-        result = read_bits(path)
-        assert result.shape == (BITS_PER_SIDE, BITS_PER_SIDE)
-        assert np.array_equal(result, bits)
+class TestPhotoLikeDistortions:
+    @pytest.mark.parametrize("name", TRANSFORMS)
+    @pytest.mark.parametrize("h,w", [(12, 20), (30, 30), (25, 8)])
+    def test_bits_survive_distortion(self, tmp_path, name, h, w):
+        bits = random_bits(h, w, seed=1)
+        path = tmp_path / "a.png"
+        write_bits(bits, path)
+        img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        cv2.imwrite(str(path), TRANSFORMS[name](img))
+        assert np.array_equal(read_bits(path), bits)
+
+
+class TestRealPhotos:
+    # zdjęcia image1.jpg, image2.jpg... leżące obok tego pliku (brak zdjęć = test pominięty)
+    @pytest.mark.parametrize("photo", sorted(HERE.glob("image*.jpg")), ids=lambda p: p.name)
+    def test_photo_is_readable_and_consistent(self, tmp_path, photo):
+        bits = read_bits(photo)
+        assert bits.ndim == 2 and min(bits.shape) >= 2
+        assert bits.dtype == np.uint8
+        assert set(np.unique(bits).tolist()) <= {0, 1}
+        # zapisz odczytane bity i odczytaj jeszcze raz -> musi wyjść to samo
+        write_bits(bits, tmp_path / "again.png")
+        assert np.array_equal(read_bits(tmp_path / "again.png"), bits)
 
 
 class TestErrors:
     def test_all_white_image_raises(self, tmp_path):
         path = tmp_path / "in.png"
-        save_pixels(np.full((GRID_SIZE, GRID_SIZE), 255, dtype=np.uint8), path)
-        with pytest.raises(ValueError):
-            read_bits(path)
-
-    def test_image_smaller_than_grid_raises(self, tmp_path):
-        path = tmp_path / "in.png"
-        save_pixels(np.zeros((21, 37), dtype=np.uint8), path)
-        with pytest.raises(ValueError):
-            read_bits(path)
-
-    def test_too_narrow_raises(self, tmp_path):
-        path = tmp_path / "in.png"
-        save_pixels(np.zeros((GRID_SIZE, GRID_SIZE - 12), dtype=np.uint8), path)
-        with pytest.raises(ValueError):
-            read_bits(path)
-
-    def test_too_short_raises(self, tmp_path):
-        path = tmp_path / "in.png"
-        save_pixels(np.zeros((GRID_SIZE - 25, GRID_SIZE), dtype=np.uint8), path)
-        with pytest.raises(ValueError):
-            read_bits(path)
-
-    def test_offset_leaves_too_little_room_raises(self, tmp_path):
-        pixels = np.full((GRID_SIZE, GRID_SIZE), 255, dtype=np.uint8)
-        pixels[12:, 25:] = 0
-        path = tmp_path / "in.png"
-        save_pixels(pixels, path)
+        cv2.imwrite(str(path), np.full((200, 200), 255, dtype=np.uint8))
         with pytest.raises(ValueError):
             read_bits(path)
 
     def test_missing_file_raises(self, tmp_path):
-        with pytest.raises(FileNotFoundError):
+        # biblioteka nie sprawdza istnienia pliku, więc leci błąd z OpenCV
+        # (gdyby kiedyś dodać sprawdzenie, FileNotFoundError też przejdzie)
+        with pytest.raises((FileNotFoundError, cv2.error)):
             read_bits(tmp_path / "does_not_exist.png")

@@ -13,10 +13,10 @@ source .venv/bin/activate
 
 Program:
 ```
-python main.py
+uv run main.py
 ```
 
 Testy:
 ```
-python -m pytest
+uv run pytest
 ```
