@@ -7,7 +7,9 @@ from PIL import Image
 
 from image_io import BLOCK_SIZE, read_bits, write_bits
 
-T = BLOCK_SIZE // 4  # grubość jednego pierścienia ramki (jak w write_bits)
+# bit size marker thickness (thickness of the inner frame with alternating
+# black and white bars each with width of single bit)
+T = BLOCK_SIZE // 4 
 HERE = Path(__file__).parent
 
 
@@ -19,7 +21,7 @@ def read_pixels(path):
     return np.asarray(Image.open(path).convert("L"))
 
 
-# --- "zepsucia" obrazka, takie jak po zrobieniu zdjęcia aparatem -------------
+# --- functions for image distorting ---
 
 def margin(g):
     return cv2.copyMakeBorder(g, 50, 80, 30, 120, cv2.BORDER_CONSTANT, value=255)
@@ -56,7 +58,7 @@ def noise(g):
     return np.clip(g, 0, 255).astype(np.uint8)
 
 
-def dim(g):  # słabo oświetlone zdjęcie: czerń i biel są szare
+def dim(g):  
     return (margin(g) * 0.6 + 60).astype(np.uint8)
 
 
@@ -88,9 +90,8 @@ class TestWriteBits:
         n = 6
         write_bits(np.zeros((n, n), dtype=np.uint8), path)
         px = read_pixels(path)
-        assert (px[:T] == 0).all() and (px[-T:] == 0).all()  # zewnętrzna czarna ramka
+        assert (px[:T] == 0).all() and (px[-T:] == 0).all()  
         assert (px[:, :T] == 0).all() and (px[:, -T:] == 0).all()
-        # wewnętrzna ramka: na przemian biały, czarny, biały... (góra i lewy bok)
         for i in range(n):
             start = 2 * T + i * BLOCK_SIZE
             expected = 255 if i % 2 == 0 else 0
@@ -103,7 +104,7 @@ class TestWriteBits:
         row, col = 3, 12
         bits[row, col] = 1
         write_bits(bits, path)
-        data = read_pixels(path)[2 * T:-2 * T, 2 * T:-2 * T]  # sam środek, bez ramek
+        data = read_pixels(path)[2 * T:-2 * T, 2 * T:-2 * T]  
         black = data == 0
         assert black.sum() == BLOCK_SIZE * BLOCK_SIZE
         assert black[
@@ -172,14 +173,13 @@ class TestPhotoLikeDistortions:
 
 
 class TestRealPhotos:
-    # zdjęcia image1.jpg, image2.jpg... leżące obok tego pliku (brak zdjęć = test pominięty)
+    # test with real photos named "image*.jpg"
     @pytest.mark.parametrize("photo", sorted(HERE.glob("image*.jpg")), ids=lambda p: p.name)
     def test_photo_is_readable_and_consistent(self, tmp_path, photo):
         bits = read_bits(photo)
         assert bits.ndim == 2 and min(bits.shape) >= 2
         assert bits.dtype == np.uint8
         assert set(np.unique(bits).tolist()) <= {0, 1}
-        # zapisz odczytane bity i odczytaj jeszcze raz -> musi wyjść to samo
         write_bits(bits, tmp_path / "again.png")
         assert np.array_equal(read_bits(tmp_path / "again.png"), bits)
 
@@ -192,7 +192,5 @@ class TestErrors:
             read_bits(path)
 
     def test_missing_file_raises(self, tmp_path):
-        # biblioteka nie sprawdza istnienia pliku, więc leci błąd z OpenCV
-        # (gdyby kiedyś dodać sprawdzenie, FileNotFoundError też przejdzie)
         with pytest.raises((FileNotFoundError, cv2.error)):
             read_bits(tmp_path / "does_not_exist.png")
