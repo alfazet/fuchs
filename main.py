@@ -55,7 +55,7 @@ def run_example3(path='image.jpg'):
     dec_str = decode_from_image(path)
     print(f'Decoded_string: "{dec_str}"')
 
-def run_example4(s='skibidi toaleta'):
+def run_example4(s='koty korekcyjne'):
     path = 'example4_output.jpg'
 
     print(f'Input string: "{s}"')
