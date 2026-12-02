@@ -1,6 +1,8 @@
 # app.py  (place in the root of the cloned alfazet/fuchs repo, next to coder.py)
 # Install: uv add flask   (or: pip install flask)
 # Run:     uv run app.py  (or: python app.py), then open http://127.0.0.1:5000
+# Note: the in-page camera pop-up needs HTTPS or localhost. Over plain http on a
+# phone, the "Take photo" button falls back to the phone's native camera app.
 
 import io
 import os
@@ -29,6 +31,12 @@ PAGE = """<!doctype html>
   .err { color: #c0392b; }
   img { max-width: 100%; margin-top: 1rem; image-rendering: pixelated; background: #fff; }
   label { display: block; margin: .75rem 0 .25rem; }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  #dec-preview { max-height: 200px; }
+  dialog { border: none; border-radius: 10px; padding: 0; width: min(95vw, 640px); }
+  dialog::backdrop { background: #000a; }
+  #cam-video { width: 100%; display: block; background: #000; max-height: 70vh; }
+  #cam-bar { display: flex; gap: .5rem; justify-content: center; padding: .75rem; }
 </style>
 </head>
 <body>
@@ -36,10 +44,16 @@ PAGE = """<!doctype html>
 
 <section>
   <h2>Decode a photo</h2>
-  <form id="dec-form">
-    <input type="file" id="dec-file" name="image" accept="image/*" required>
-    <p><button type="submit">Decode</button></p>
-  </form>
+  <div class="row">
+    <button type="button" id="cam-open">Take photo</button>
+    <span>or</span>
+    <form id="dec-form" class="row">
+      <input type="file" id="dec-file" name="image" accept="image/*" required>
+      <button type="submit">Decode</button>
+    </form>
+  </div>
+  <input type="file" id="cam-fallback" accept="image/*" capture="environment" hidden>
+  <img id="dec-preview" alt="" hidden>
   <div id="dec-out"></div>
   <div id="dec-err" class="err"></div>
 </section>
@@ -58,16 +72,92 @@ PAGE = """<!doctype html>
   <p><a id="enc-dl" href="#" download="fuchs.png" hidden>Download PNG</a></p>
 </section>
 
+<dialog id="cam-dialog">
+  <video id="cam-video" autoplay playsinline muted></video>
+  <div id="cam-bar">
+    <button type="button" id="cam-snap">Capture &amp; decode</button>
+    <button type="button" id="cam-close">Cancel</button>
+  </div>
+</dialog>
+
 <script>
-document.getElementById("dec-form").addEventListener("submit", async (e) => {
+const decOut = document.getElementById("dec-out");
+const decErr = document.getElementById("dec-err");
+const decPreview = document.getElementById("dec-preview");
+let previewUrl = null;
+
+async function decodeBlob(blob, name) {
+  decOut.style.display = "none"; decErr.textContent = "";
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(blob);
+  decPreview.src = previewUrl; decPreview.hidden = false;
+  const fd = new FormData();
+  fd.append("image", blob, name);
+  try {
+    const res = await fetch("/api/decode", { method: "POST", body: fd });
+    const data = await res.json();
+    if (res.ok) { decOut.textContent = data.text; decOut.style.display = "block"; }
+    else { decErr.textContent = data.error; }
+  } catch (e) {
+    decErr.textContent = "Upload failed: " + e;
+  }
+}
+
+document.getElementById("dec-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const out = document.getElementById("dec-out");
-  const err = document.getElementById("dec-err");
-  out.style.display = "none"; err.textContent = "";
-  const res = await fetch("/api/decode", { method: "POST", body: new FormData(e.target) });
-  const data = await res.json();
-  if (res.ok) { out.textContent = data.text; out.style.display = "block"; }
-  else { err.textContent = data.error; }
+  const f = document.getElementById("dec-file").files[0];
+  if (f) decodeBlob(f, f.name);
+});
+
+// Camera pop-up (getUserMedia needs HTTPS or localhost; otherwise we fall back
+// to the phone's native camera via <input capture>).
+const dlg = document.getElementById("cam-dialog");
+const video = document.getElementById("cam-video");
+const fallback = document.getElementById("cam-fallback");
+let stream = null;
+
+function stopStream() {
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  video.srcObject = null;
+}
+
+document.getElementById("cam-open").addEventListener("click", async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    fallback.click();
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false,
+    });
+  } catch (e) {
+    fallback.click();
+    return;
+  }
+  video.srcObject = stream;
+  dlg.showModal();
+});
+
+document.getElementById("cam-close").addEventListener("click", () => dlg.close());
+dlg.addEventListener("close", stopStream);
+
+document.getElementById("cam-snap").addEventListener("click", () => {
+  if (!video.videoWidth) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  canvas.toBlob((blob) => {
+    dlg.close();
+    if (blob) decodeBlob(blob, "photo.jpg");
+  }, "image/jpeg", 0.95);
+});
+
+fallback.addEventListener("change", () => {
+  const f = fallback.files[0];
+  if (f) decodeBlob(f, f.name);
+  fallback.value = "";
 });
 
 let lastUrl = null;
