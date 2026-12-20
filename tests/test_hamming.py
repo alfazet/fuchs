@@ -2,7 +2,7 @@ import itertools
 import numpy as np
 import pytest
 
-from hamming import CodeError, DecodeResult, HammingCode, as_bits, pad_to_multiple
+from codes.hamming import CodeError, DecodeResult, HammingCode, as_bits, pad_to_multiple
 
 
 def all_messages(k):
