@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Fuchs</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    </head>
+    <body>
+        <h1>Fuchs</h1>
+
+        <section>
+            <h2>Decode a photo</h2>
+            <div class="row">
+                <button type="button" id="cam-open">Take photo</button>
+                <span class="sep">or</span>
+                <form id="dec-form" class="row">
+                    <input type="file" id="dec-file" name="image" accept="image/*" required>
+                    <button type="submit">Decode</button>
+                </form>
+            </div>
+            <label for="dec-codec">Used error correction</label>
+            <select id="dec-codec">
+                <option value="hamming" selected>Hamming (7,4)</option>
+                <option value="none">None</option>
+            </select>
+            <input type="file" id="cam-fallback" accept="image/*" capture="environment" hidden>
+            <div class="stage compact">
+                <img id="dec-preview" alt="" hidden>
+                <span class="hint">The selected photo will appear here</span>
+            </div>
+            <div id="dec-out" hidden></div>
+            <div id="dec-err" class="err"></div>
+        </section>
+
+        <section>
+            <h2>Generate an image</h2>
+            <form id="enc-form">
+                <label for="enc-text">Text (ASCII only)</label>
+                <textarea id="enc-text" name="text" rows="4" required></textarea>
+                <label for="enc-width">Width in bits</label>
+                <input type="number" id="enc-width" name="width" min="1" max="256" value="7" required>
+                <label for="enc-codec">Error correction to use</label>
+                <select id="enc-codec" name="codec">
+                    <option value="hamming" selected>Hamming (7,4)</option>
+                    <option value="none">None</option>
+                </select>
+                <div class="actions">
+                    <button type="submit" id="enc-go">Generate</button>
+                    <a id="enc-dl" href="#" download="fuchs.png" hidden>Download PNG</a>
+                </div>
+            </form>
+            <div id="enc-err" class="err"></div>
+            <div class="stage">
+                <img id="enc-img" alt="Generated code" hidden>
+                <span class="hint">The generated code will appear here</span>
+            </div>
+        </section>
+
+        <dialog id="cam-dialog">
+            <video id="cam-video" autoplay playsinline muted></video>
+            <div id="cam-bar">
+                <button type="button" id="cam-snap">Capture and decode</button>
+                <button type="button" id="cam-close">Cancel</button>
+            </div>
+        </dialog>
+
+        <script src="{{ url_for('static', filename='app.js') }}"></script>
+    </body>
+</html>

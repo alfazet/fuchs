@@ -1,0 +1,172 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: system-ui, sans-serif;
+  max-width: 720px;
+  margin: 2rem auto;
+  padding: 0 1rem 4rem;
+}
+
+h2 {
+  margin: 0 0 .5rem;
+  font-size: 1.1rem;
+}
+
+section {
+  border: 1px solid #8884;
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+textarea,
+input[type=number],
+select {
+  width: 100%;
+  font: inherit;
+  padding: .5rem;
+  border: 1px solid #8886;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+
+input[type=file] {
+  max-width: 100%;
+  font: inherit;
+}
+
+button {
+  font: inherit;
+  padding: .5rem 1rem;
+  cursor: pointer;
+  border: 1px solid #8886;
+  border-radius: 6px;
+  background: #8881;
+}
+
+button:hover:not(:disabled) {
+  background: #8883;
+}
+
+button:disabled {
+  opacity: .6;
+  cursor: progress;
+}
+
+label {
+  display: block;
+  margin: .75rem 0 .25rem;
+}
+
+.row {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.sep {
+  color: #888;
+}
+
+#dec-form {
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  flex-wrap: wrap;
+  margin: 1rem 0 0;
+}
+
+#dec-out,
+#enc-err,
+#dec-err {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+#dec-out {
+  font-family: monospace;
+  background: #8882;
+  padding: .75rem;
+  border-radius: 6px;
+  margin-top: 1rem;
+}
+
+.err {
+  color: #c0392b;
+}
+
+.stage {
+  display: grid;
+  place-items: center;
+  margin-top: 1rem;
+  padding: .75rem;
+  min-height: 13rem;
+  max-height: 60vh;
+  border: 1px dashed #8886;
+  border-radius: 8px;
+  background: #8881;
+}
+
+.stage.compact {
+  min-height: 8rem;
+  max-height: 40vh;
+}
+
+.stage img {
+  display: block;
+  max-width: 100%;
+  max-height: 55vh;
+  background: #fff;
+  image-rendering: pixelated;
+  border-radius: 3px;
+}
+
+.stage.compact img {
+  max-height: 200px;
+}
+
+.hint {
+  color: #888;
+  font-size: .9rem;
+}
+
+.stage img:not([hidden])+.hint {
+  display: none;
+}
+
+dialog {
+  border: none;
+  border-radius: 10px;
+  padding: 0;
+  width: min(95vw, 640px);
+}
+
+dialog::backdrop {
+  background: #000a;
+}
+
+#cam-video {
+  width: 100%;
+  display: block;
+  background: #000;
+  max-height: 70vh;
+}
+
+#cam-bar {
+  display: flex;
+  gap: .5rem;
+  justify-content: center;
+  padding: .75rem;
+}
