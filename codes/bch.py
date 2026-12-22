@@ -118,43 +118,40 @@ class BCHCode(CorrectionCode):
             out.append(acc)
         return out
 
-    def _berlekamp_massey(self, s: list[int]) -> list[int]:
-        """Return the error locating polynomial lambda(x) over GF(2^m)."""
-        c = [1]
-        b = [1]
-        L = 0
-        shift = 1
-        b_discrepancy = 1
+    def _gf_solve(self, A: list[list[int]], y: list[int]) -> list[int] | None:
+        """Solve Ax = y over GF(2^m) using Gaussian elimination."""
+        n = len(y)
+        aug = [row[:] + [y[i]] for i, row in enumerate(A)]
 
-        for idx in range(len(s)):
-            d = s[idx]
-            for j in range(1, L + 1):
-                if j < len(c) and c[j] and s[idx - j]:
-                    d ^= self._gf_mul(c[j], s[idx - j])
+        for col in range(n):
+            pivot_row = next((r for r in range(col, n) if aug[r][col] != 0), None)
+            if pivot_row is None:
+                return None
+            aug[col], aug[pivot_row] = aug[pivot_row], aug[col]
 
-            if d == 0:
-                shift += 1
-            else:
-                prev_c = list(c)
-                factor = self._gf_div(d, b_discrepancy)
-                needed = len(b) + shift
-                if len(c) < needed:
-                    c.extend([0] * (needed - len(c)))
-                for j, coef in enumerate(b):
-                    if coef:
-                        c[j + shift] ^= self._gf_mul(factor, coef)
+            pivot = aug[col][col]
+            if pivot != 1:
+                for j in range(col, n + 1):
+                    aug[col][j] = self._gf_div(aug[col][j], pivot)
 
-                if 2 * L <= idx:
-                    L = idx + 1 - L
-                    b = prev_c
-                    b_discrepancy = d
-                    shift = 1
-                else:
-                    shift += 1
+            for r in range(n):
+                if r == col or aug[r][col] == 0:
+                    continue
+                factor = aug[r][col]
+                for j in range(col, n + 1):
+                    aug[r][j] ^= self._gf_mul(factor, aug[col][j])
 
-        while len(c) > 1 and c[-1] == 0:
-            c.pop()
-        return c
+        return [aug[i][n] for i in range(n)]
+
+    def _pgz(self, s: list[int]) -> list[int] | None:
+        """Return the error locator polynomial lambda(x) using Peterson-Gorenstein-Zierler method."""
+        for v in range(self.t, 0, -1):
+            matrix = [[s[r + c] for c in range(v)] for r in range(v)]
+            rhs = [s[v + r] for r in range(v)]
+            out = self._gf_solve(matrix, rhs)
+            if out is not None:
+                return [1] + out[::-1]
+        return None
 
     def _chien_search(self, lam: list[int]) -> list[int] | None:
         """Find array indices of bit errors as roots of lambda(alpha^-pos) = 0."""
@@ -198,7 +195,9 @@ class BCHCode(CorrectionCode):
         if not any(s):
             return y[: self.k].copy(), DecodeResult.SUCCESS
 
-        lambda_ = self._berlekamp_massey(s) # `lambda` is a python keyword
+        lambda_ = self._pgz(s)  # `lambda` is a python keyword
+        if lambda_ is None:
+            return np.array([], dtype=np.uint8), DecodeResult.ERROR
         positions = self._chien_search(lambda_)
         if positions is None:
             return np.array([], dtype=np.uint8), DecodeResult.ERROR
