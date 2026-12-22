@@ -1,6 +1,7 @@
 import math
 import numpy as np
 
+import codes.bch as bch
 import codes.hamming as hm
 import codes.nocode as nocode
 import image_io as iio
@@ -8,6 +9,7 @@ import image_io as iio
 
 CODECS = {
     "hamming": hm.HammingCode(r=3),
+    "bch": bch.BCHCode(m=4, t=2),
     "none": nocode.NoCode(),
 }
 DEFAULT_CODEC = "hamming"
