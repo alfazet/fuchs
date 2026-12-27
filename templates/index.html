@@ -22,6 +22,7 @@
             <label for="dec-codec">Used error correction</label>
             <select id="dec-codec">
                 <option value="hamming" selected>Hamming (7,4)</option>
+                <option value="bch">BCH (15,7)</option>
                 <option value="none">None</option>
             </select>
             <input type="file" id="cam-fallback" accept="image/*" capture="environment" hidden>
@@ -43,6 +44,7 @@
                 <label for="enc-codec">Error correction to use</label>
                 <select id="enc-codec" name="codec">
                     <option value="hamming" selected>Hamming (7,4)</option>
+                    <option value="bch">BCH (15,7)</option>
                     <option value="none">None</option>
                 </select>
                 <div class="actions">

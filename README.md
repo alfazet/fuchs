@@ -13,7 +13,7 @@ source .venv/bin/activate
 
 Program:
 ```
-uv run main.py
+uv run app.py
 ```
 
 Testy:
