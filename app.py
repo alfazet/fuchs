@@ -65,12 +65,12 @@ def api_decode():
             return jsonify(error="Uploaded file is not a valid image."), 400
 
         try:
-            text = decode_from_image(path, codec=codec)
+            text, grid = decode_from_image(path, codec=codec, details=True)
         except (ValueError, cv2.error):
             app.logger.info("Failed to decode uploaded image", exc_info=True)
             return jsonify(error="Could not decode a valid code from this image."), 422
 
-    return jsonify(text=text.rstrip("\x00"))
+    return jsonify(text=text.rstrip("\x00"), **grid)
 
 
 @app.post("/api/encode")
@@ -80,8 +80,6 @@ def api_encode():
         return jsonify(error="Text is empty."), 400
     if len(text) > MAX_TEXT_LENGTH:
         return jsonify(error=f"Text must be at most {MAX_TEXT_LENGTH} characters."), 400
-    if not text.isascii():
-        return jsonify(error="Only ASCII characters are supported."), 400
 
     try:
         width = int(request.form.get("width", "7"))

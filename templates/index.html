@@ -31,13 +31,17 @@
                 <span class="hint">The selected photo will appear here</span>
             </div>
             <div id="dec-out" hidden></div>
+            <div id="dec-fix" hidden>
+                <p id="dec-summary"></p>
+                <canvas id="dec-grid"></canvas>
+            </div>
             <div id="dec-err" class="err"></div>
         </section>
 
         <section>
             <h2>Generate an image</h2>
             <form id="enc-form">
-                <label for="enc-text">Text (ASCII only)</label>
+                <label for="enc-text">Text</label>
                 <textarea id="enc-text" name="text" rows="4" required></textarea>
                 <label for="enc-width">Width in bits</label>
                 <input type="number" id="enc-width" name="width" min="1" max="256" value="7" required>

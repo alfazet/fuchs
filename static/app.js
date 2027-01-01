@@ -3,6 +3,29 @@ const decErr = document.getElementById("dec-err");
 const decPreview = document.getElementById("dec-preview");
 const encBtn = document.getElementById("enc-go");
 let previewUrl = null;
+const decFix = document.getElementById("dec-fix");
+
+function showCorrections({ bits, corrected, failed }) {
+    const canvas = document.getElementById("dec-grid");
+    const size = 16;
+    canvas.width = bits[0].length * size;
+    canvas.height = bits.length * size;
+    const ctx = canvas.getContext("2d");
+    bits.forEach((row, r) => row.forEach((bit, c) => {
+        ctx.fillStyle = bit ? "#000" : "#fff";
+        ctx.fillRect(c * size, r * size, size, size);
+    }));
+    const mark = (cells, color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        cells.forEach(([r, c]) => ctx.strokeRect(c * size + 1.5, r * size + 1.5, size - 3, size - 3));
+    };
+    mark(failed, "orange");
+    mark(corrected, "red");
+    document.getElementById("dec-summary").textContent =
+        `Corrected bits (red): ${corrected.length}. Bits in uncorrectable blocks (orange): ${failed.length}.`;
+    decFix.hidden = false;
+}
 
 function showPreview(blob) {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -12,7 +35,7 @@ function showPreview(blob) {
 }
 
 async function decodeBlob(blob, name) {
-    decOut.hidden = true; decErr.textContent = "";
+    decOut.hidden = true; decErr.textContent = ""; decFix.hidden = true;
     showPreview(blob);
     const fd = new FormData();
     fd.append("image", blob, name);
@@ -20,7 +43,7 @@ async function decodeBlob(blob, name) {
     try {
         const res = await fetch("/api/decode", { method: "POST", body: fd });
         const data = await res.json();
-        if (res.ok) { decOut.textContent = data.text; decOut.hidden = false; }
+        if (res.ok) { decOut.textContent = data.text; decOut.hidden = false; showCorrections(data); }
         else { decErr.textContent = data.error; }
     } catch (e) {
         decErr.textContent = "Upload failed: " + e;
@@ -31,6 +54,7 @@ document.getElementById("dec-file").addEventListener("change", (e) => {
     const f = e.target.files[0];
     decErr.textContent = "";
     decOut.hidden = true;
+    decFix.hidden = true;
     if (f) {
         showPreview(f);
     } else {

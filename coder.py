@@ -4,6 +4,7 @@ import numpy as np
 import codes.bch as bch
 import codes.hamming as hm
 import codes.nocode as nocode
+from codes.code import DecodeResult
 import image_io as iio
 
 
@@ -16,10 +17,7 @@ DEFAULT_CODEC = "hamming"
 
 
 def _str2bits(s: str) -> np.ndarray:
-    enc = bytearray()
-    enc.extend(map(ord, s))
-    bits = hm.as_bits(enc)
-    return bits
+    return hm.as_bits(s.encode("utf-8"))
 
 
 def _bits2str(bits: np.ndarray) -> str:
@@ -33,12 +31,24 @@ def _encode(bits: np.ndarray, codec: str) -> np.ndarray:
     return codec.encode(hm.pad_to_multiple(bits, codec.k))
 
 
-def _decode(bits: np.ndarray, codec: str) -> np.ndarray:
+def _decode(bits: np.ndarray, codec: str):
+    """Return (data, corrected, failed); the last two are masks over `bits`."""
     codec = CODECS[codec]
     bits = hm.as_bits(bits)
-    bits = bits[: (len(bits) // codec.n) * codec.n]
-    data, _ = codec.decode(bits)
-    return data
+    corrected = np.zeros(len(bits), dtype=bool)
+    failed = np.zeros(len(bits), dtype=bool)
+    out = [np.zeros(0, dtype=np.uint8)]
+    for start in range(0, len(bits) - codec.n + 1, codec.n):
+        block = bits[start : start + codec.n]
+        data, (result,) = codec.decode(block)
+        # an uncorrectable block keeps its received data bits, so the text does not shift
+        out.append(block[: codec.k] if result == DecodeResult.ERROR else data)
+        if result == DecodeResult.REPAIRED:
+            # codes are systematic: re-encoding the data gives the repaired block
+            corrected[start : start + codec.n] = codec.encode(data) != block
+        elif result == DecodeResult.ERROR:
+            failed[start : start + codec.n] = True
+    return np.concatenate(out), corrected, failed
 
 
 def _rectangulate(bits: np.ndarray, w: int, l: int = -1) -> np.ndarray:
@@ -69,18 +79,27 @@ def encode_to_image(s: str, path, w: int, l: int = -1, codec=DEFAULT_CODEC) -> N
     iio.write_bits(rect, path)
 
 
-def decode_from_image(path, codec=DEFAULT_CODEC) -> str:
-    last_err = None
+def decode_from_image(path, codec=DEFAULT_CODEC, details=False):
     base_rect = iio.read_bits(path)
+    candidates = []
     for k in range(4):
         rect = np.rot90(base_rect, k=k)
-        enc_bits = _derectangulate(rect)
-        try:
-            bits = _decode(enc_bits, codec)
-            return _bits2str(bits)
-        except ValueError as err:
-            last_err = err
+        bits, corrected, failed = _decode(_derectangulate(rect), codec)
+        raw = np.packbits(bits).tobytes()
+        text = raw.decode("utf-8", errors="replace")
+        if not details and not failed.any() and "\ufffd" not in text:
+            return text
+        # the encoder takes ASCII only: a wrong orientation gives many odd bytes
+        odd = sum(not (32 <= x < 127 or x in (9, 10, 13)) for x in raw.rstrip(b"\0"))
+        score = 8 * odd + int(failed.sum()) + int(corrected.sum())
+        candidates.append((score, k, text, rect, corrected, failed))
 
-    raise ValueError(
-        "Could not decode valid UTF-8 text in any 90-degree orientation."
-    ) from last_err
+    if not details:
+        raise ValueError("Could not decode the code in any 90-degree orientation.")
+
+    _, _, text, rect, corrected, failed = min(candidates, key=lambda c: c[:2])
+    return text, {
+        "bits": rect.tolist(),
+        "corrected": np.argwhere(corrected.reshape(rect.shape)).tolist(),
+        "failed": np.argwhere(failed.reshape(rect.shape)).tolist(),
+    }
