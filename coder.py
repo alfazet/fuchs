@@ -16,10 +16,7 @@ DEFAULT_CODEC = "hamming"
 
 
 def _str2bits(s: str) -> np.ndarray:
-    enc = bytearray()
-    enc.extend(map(ord, s))
-    bits = hm.as_bits(enc)
-    return bits
+    return hm.as_bits(s.encode("utf-8"))
 
 
 def _bits2str(bits: np.ndarray) -> str:
