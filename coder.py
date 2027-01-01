@@ -41,7 +41,8 @@ def _decode(bits: np.ndarray, codec: str):
     for start in range(0, len(bits) - codec.n + 1, codec.n):
         block = bits[start : start + codec.n]
         data, (result,) = codec.decode(block)
-        out.append(data)
+        # an uncorrectable block keeps its received data bits, so the text does not shift
+        out.append(block[: codec.k] if result == DecodeResult.ERROR else data)
         if result == DecodeResult.REPAIRED:
             # codes are systematic: re-encoding the data gives the repaired block
             corrected[start : start + codec.n] = codec.encode(data) != block
@@ -79,24 +80,26 @@ def encode_to_image(s: str, path, w: int, l: int = -1, codec=DEFAULT_CODEC) -> N
 
 
 def decode_from_image(path, codec=DEFAULT_CODEC, details=False):
-    last_err = None
     base_rect = iio.read_bits(path)
+    candidates = []
     for k in range(4):
         rect = np.rot90(base_rect, k=k)
-        enc_bits = _derectangulate(rect)
-        try:
-            bits, corrected, failed = _decode(enc_bits, codec)
-            text = _bits2str(bits)
-            if not details:
-                return text
-            return text, {
-                "bits": rect.tolist(),
-                "corrected": np.argwhere(corrected.reshape(rect.shape)).tolist(),
-                "failed": np.argwhere(failed.reshape(rect.shape)).tolist(),
-            }
-        except ValueError as err:
-            last_err = err
+        bits, corrected, failed = _decode(_derectangulate(rect), codec)
+        raw = np.packbits(bits).tobytes()
+        text = raw.decode("utf-8", errors="replace")
+        if not details and not failed.any() and "\ufffd" not in text:
+            return text
+        # the encoder takes ASCII only: a wrong orientation gives many odd bytes
+        odd = sum(not (32 <= x < 127 or x in (9, 10, 13)) for x in raw.rstrip(b"\0"))
+        score = 8 * odd + int(failed.sum()) + int(corrected.sum())
+        candidates.append((score, k, text, rect, corrected, failed))
 
-    raise ValueError(
-        "Could not decode valid UTF-8 text in any 90-degree orientation."
-    ) from last_err
+    if not details:
+        raise ValueError("Could not decode the code in any 90-degree orientation.")
+
+    _, _, text, rect, corrected, failed = min(candidates, key=lambda c: c[:2])
+    return text, {
+        "bits": rect.tolist(),
+        "corrected": np.argwhere(corrected.reshape(rect.shape)).tolist(),
+        "failed": np.argwhere(failed.reshape(rect.shape)).tolist(),
+    }
