@@ -65,12 +65,12 @@ def api_decode():
             return jsonify(error="Uploaded file is not a valid image."), 400
 
         try:
-            text = decode_from_image(path, codec=codec)
+            text, grid = decode_from_image(path, codec=codec, details=True)
         except (ValueError, cv2.error):
             app.logger.info("Failed to decode uploaded image", exc_info=True)
             return jsonify(error="Could not decode a valid code from this image."), 422
 
-    return jsonify(text=text.rstrip("\x00"))
+    return jsonify(text=text.rstrip("\x00"), **grid)
 
 
 @app.post("/api/encode")

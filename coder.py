@@ -4,6 +4,7 @@ import numpy as np
 import codes.bch as bch
 import codes.hamming as hm
 import codes.nocode as nocode
+from codes.code import DecodeResult
 import image_io as iio
 
 
@@ -30,12 +31,23 @@ def _encode(bits: np.ndarray, codec: str) -> np.ndarray:
     return codec.encode(hm.pad_to_multiple(bits, codec.k))
 
 
-def _decode(bits: np.ndarray, codec: str) -> np.ndarray:
+def _decode(bits: np.ndarray, codec: str):
+    """Return (data, corrected, failed); the last two are masks over `bits`."""
     codec = CODECS[codec]
     bits = hm.as_bits(bits)
-    bits = bits[: (len(bits) // codec.n) * codec.n]
-    data, _ = codec.decode(bits)
-    return data
+    corrected = np.zeros(len(bits), dtype=bool)
+    failed = np.zeros(len(bits), dtype=bool)
+    out = [np.zeros(0, dtype=np.uint8)]
+    for start in range(0, len(bits) - codec.n + 1, codec.n):
+        block = bits[start : start + codec.n]
+        data, (result,) = codec.decode(block)
+        out.append(data)
+        if result == DecodeResult.REPAIRED:
+            # codes are systematic: re-encoding the data gives the repaired block
+            corrected[start : start + codec.n] = codec.encode(data) != block
+        elif result == DecodeResult.ERROR:
+            failed[start : start + codec.n] = True
+    return np.concatenate(out), corrected, failed
 
 
 def _rectangulate(bits: np.ndarray, w: int, l: int = -1) -> np.ndarray:
@@ -66,15 +78,22 @@ def encode_to_image(s: str, path, w: int, l: int = -1, codec=DEFAULT_CODEC) -> N
     iio.write_bits(rect, path)
 
 
-def decode_from_image(path, codec=DEFAULT_CODEC) -> str:
+def decode_from_image(path, codec=DEFAULT_CODEC, details=False):
     last_err = None
     base_rect = iio.read_bits(path)
     for k in range(4):
         rect = np.rot90(base_rect, k=k)
         enc_bits = _derectangulate(rect)
         try:
-            bits = _decode(enc_bits, codec)
-            return _bits2str(bits)
+            bits, corrected, failed = _decode(enc_bits, codec)
+            text = _bits2str(bits)
+            if not details:
+                return text
+            return text, {
+                "bits": rect.tolist(),
+                "corrected": np.argwhere(corrected.reshape(rect.shape)).tolist(),
+                "failed": np.argwhere(failed.reshape(rect.shape)).tolist(),
+            }
         except ValueError as err:
             last_err = err
 
